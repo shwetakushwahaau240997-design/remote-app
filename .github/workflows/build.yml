@@ -19,14 +19,11 @@ jobs:
         distribution: 'temurin'
         java-version: '17'
 
-    - name: Auto Generate All Project Files
+    - name: Generate Project Files
       run: |
-        # 1. Folders
-        mkdir -p settings
         mkdir -p app/src/main/res/xml
         mkdir -p app/src/main/java/com/example/remotecontrol
 
-        # 2. settings.gradle
         cat << 'EOF' > settings.gradle
         pluginManagement {
             repositories {
@@ -46,7 +43,6 @@ jobs:
         include ':app'
         EOF
 
-        # 3. Root build.gradle
         cat << 'EOF' > build.gradle
         buildscript {
             repositories {
@@ -54,7 +50,7 @@ jobs:
                 mavenCentral()
             }
             dependencies {
-                classpath 'com.android.tools.build:gradle:8.2.0'
+                classpath 'com.android.tools.build:gradle:8.1.0'
             }
         }
         task clean(type: Delete) {
@@ -62,7 +58,6 @@ jobs:
         }
         EOF
 
-        # 4. App build.gradle
         cat << 'EOF' > app/build.gradle
         plugins {
             id 'com.android.application'
@@ -88,7 +83,6 @@ jobs:
         }
         EOF
 
-        # 5. Accessibility Config XML
         cat << 'EOF' > app/src/main/res/xml/accessibility_service_config.xml
         <?xml version="1.0" encoding="utf-8"?>
         <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
@@ -99,7 +93,6 @@ jobs:
             android:description="@string/app_name" />
         EOF
 
-        # 6. AndroidManifest.xml
         cat << 'EOF' > app/src/main/AndroidManifest.xml
         <?xml version="1.0" encoding="utf-8"?>
         <manifest xmlns:android="http://schemas.android.com/apk/res/android"
@@ -138,7 +131,6 @@ jobs:
         </manifest>
         EOF
 
-        # 7. RemoteAccessibilityService.java
         cat << 'EOF' > app/src/main/java/com/example/remotecontrol/RemoteAccessibilityService.java
         package com.example.remotecontrol;
 
@@ -179,7 +171,6 @@ jobs:
         }
         EOF
 
-        # 8. MainActivity.java (⚠️ Change IP here if needed)
         cat << 'EOF' > app/src/main/java/com/example/remotecontrol/MainActivity.java
         package com.example.remotecontrol;
 
@@ -216,7 +207,6 @@ jobs:
             }
 
             private void connectWebSocket() {
-                // अपने Mac का IP डालें
                 URI uri = URI.create("ws://192.168.1.10:8080"); 
 
                 webSocketClient = new WebSocketClient(uri) {
@@ -258,7 +248,7 @@ jobs:
     - name: Build Debug APK
       run: gradle assembleDebug
 
-    - name: Upload APK Artifact
+    - name: Upload APK
       uses: actions/upload-artifact@v4
       with:
         name: RemoteControl-App-Debug
