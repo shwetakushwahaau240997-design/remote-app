@@ -2,5 +2,5 @@ git init
 git add .
 git commit -m "Initial commit for APK build"
 git branch -M main
-git remote add origin https://github.com/YOUR_USERNAME/remote-app.git
+git remote add origin https://github.com/shwetakushwahaau240997-design/remote-app.git
 git push -u origin main
