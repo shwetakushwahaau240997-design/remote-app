@@ -1,0 +1,265 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        distribution: 'temurin'
+        java-version: '17'
+
+    - name: Auto Generate All Project Files
+      run: |
+        # 1. Folders
+        mkdir -p settings
+        mkdir -p app/src/main/res/xml
+        mkdir -p app/src/main/java/com/example/remotecontrol
+
+        # 2. settings.gradle
+        cat << 'EOF' > settings.gradle
+        pluginManagement {
+            repositories {
+                google()
+                mavenCentral()
+                gradlePluginPortal()
+            }
+        }
+        dependencyResolutionManagement {
+            repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+            repositories {
+                google()
+                mavenCentral()
+            }
+        }
+        rootProject.name = "RemoteControl"
+        include ':app'
+        EOF
+
+        # 3. Root build.gradle
+        cat << 'EOF' > build.gradle
+        buildscript {
+            repositories {
+                google()
+                mavenCentral()
+            }
+            dependencies {
+                classpath 'com.android.tools.build:gradle:8.2.0'
+            }
+        }
+        task clean(type: Delete) {
+            delete rootProject.buildDir
+        }
+        EOF
+
+        # 4. App build.gradle
+        cat << 'EOF' > app/build.gradle
+        plugins {
+            id 'com.android.application'
+        }
+        android {
+            namespace 'com.example.remotecontrol'
+            compileSdk 34
+            defaultConfig {
+                applicationId "com.example.remotecontrol"
+                minSdk 24
+                targetSdk 34
+                versionCode 1
+                versionName "1.0"
+            }
+            compileOptions {
+                sourceCompatibility JavaVersion.VERSION_17
+                targetCompatibility JavaVersion.VERSION_17
+            }
+        }
+        dependencies {
+            implementation 'androidx.appcompat:appcompat:1.6.1'
+            implementation 'org.java-websocket:Java-WebSocket:1.5.3'
+        }
+        EOF
+
+        # 5. Accessibility Config XML
+        cat << 'EOF' > app/src/main/res/xml/accessibility_service_config.xml
+        <?xml version="1.0" encoding="utf-8"?>
+        <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+            android:accessibilityEventTypes="typeAllMask"
+            android:accessibilityFeedbackType="feedbackGeneric"
+            android:accessibilityFlags="flagDefault"
+            android:canPerformGestures="true"
+            android:description="@string/app_name" />
+        EOF
+
+        # 6. AndroidManifest.xml
+        cat << 'EOF' > app/src/main/AndroidManifest.xml
+        <?xml version="1.0" encoding="utf-8"?>
+        <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+            package="com.example.remotecontrol">
+
+            <uses-permission android:permission="android.permission.INTERNET" />
+            <uses-permission android:permission="android.permission.FOREGROUND_SERVICE" />
+
+            <application
+                android:allowBackup="true"
+                android:label="Remote Control"
+                android:supportsRtl="true"
+                android:theme="@style/Theme.AppCompat.Light">
+
+                <service
+                    android:name=".RemoteAccessibilityService"
+                    android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+                    android:exported="true">
+                    <intent-filter>
+                        <action android:name="android.accessibilityservice.AccessibilityService" />
+                    </intent-filter>
+                    <meta-data
+                        android:name="android.accessibilityservice"
+                        android:resource="@xml/accessibility_service_config" />
+                </service>
+
+                <activity
+                    android:name=".MainActivity"
+                    android:exported="true">
+                    <intent-filter>
+                        <action android:name="android.intent.action.MAIN" />
+                        <category android:name="android.intent.category.LAUNCHER" />
+                    </intent-filter>
+                </activity>
+            </application>
+        </manifest>
+        EOF
+
+        # 7. RemoteAccessibilityService.java
+        cat << 'EOF' > app/src/main/java/com/example/remotecontrol/RemoteAccessibilityService.java
+        package com.example.remotecontrol;
+
+        import android.accessibilityservice.AccessibilityService;
+        import android.accessibilityservice.GestureDescription;
+        import android.graphics.Path;
+        import android.view.accessibility.AccessibilityEvent;
+
+        public class RemoteAccessibilityService extends AccessibilityService {
+            private static RemoteAccessibilityService instance;
+
+            @Override
+            protected void onServiceConnected() {
+                super.onServiceConnected();
+                instance = this;
+            }
+
+            @Override
+            public void onAccessibilityEvent(AccessibilityEvent event) {}
+
+            @Override
+            public void onInterrupt() {}
+
+            public static void performClickAt(float x, float y) {
+                if (instance == null) return;
+
+                Path clickPath = new Path();
+                clickPath.moveTo(x, y);
+
+                GestureDescription.StrokeDescription stroke = 
+                    new GestureDescription.StrokeDescription(clickPath, 0, 50);
+
+                GestureDescription.Builder builder = new GestureDescription.Builder();
+                builder.addStroke(stroke);
+
+                instance.dispatchGesture(builder.build(), null, null);
+            }
+        }
+        EOF
+
+        # 8. MainActivity.java (⚠️ Change IP here if needed)
+        cat << 'EOF' > app/src/main/java/com/example/remotecontrol/MainActivity.java
+        package com.example.remotecontrol;
+
+        import android.app.Activity;
+        import android.content.Context;
+        import android.content.Intent;
+        import android.media.projection.MediaProjectionManager;
+        import android.os.Bundle;
+        import androidx.appcompat.app.AppCompatActivity;
+
+        import org.java_websocket.client.WebSocketClient;
+        import org.java_websocket.handshake.ServerHandshake;
+        import org.json.JSONObject;
+
+        import java.net.URI;
+
+        public class MainActivity extends AppCompatActivity {
+
+            public static WebSocketClient webSocketClient;
+
+            @Override
+            protected void onCreate(Bundle savedInstanceState) {
+                super.onCreate(savedInstanceState);
+
+                connectWebSocket();
+
+                MediaProjectionManager projectionManager = (MediaProjectionManager) 
+                    getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+                    
+                startActivityForResult(
+                    projectionManager.createScreenCaptureIntent(), 
+                    1001
+                );
+            }
+
+            private void connectWebSocket() {
+                // अपने Mac का IP डालें
+                URI uri = URI.create("ws://192.168.1.10:8080"); 
+
+                webSocketClient = new WebSocketClient(uri) {
+                    @Override
+                    public void onOpen(ServerHandshake handshakedata) {
+                        try {
+                            JSONObject reg = new JSONObject();
+                            reg.put("type", "register_phone");
+                            send(reg.toString());
+                        } catch (Exception e) {}
+                    }
+
+                    @Override
+                    public void onMessage(String message) {
+                        try {
+                            JSONObject obj = new JSONObject(message);
+                            if (obj.getString("type").equals("click")) {
+                                float x = (float) obj.getDouble("x");
+                                float y = (float) obj.getDouble("y");
+                                RemoteAccessibilityService.performClickAt(x, y);
+                            }
+                        } catch (Exception e) {}
+                    }
+
+                    @Override
+                    public void onClose(int code, String reason, boolean remote) {}
+
+                    @Override
+                    public void onError(Exception ex) {}
+                };
+                webSocketClient.connect();
+            }
+        }
+        EOF
+
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v3
+
+    - name: Build Debug APK
+      run: gradle assembleDebug
+
+    - name: Upload APK Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: RemoteControl-App-Debug
+        path: app/build/outputs/apk/debug/app-debug.apk
